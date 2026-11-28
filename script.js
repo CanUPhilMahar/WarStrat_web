@@ -55,6 +55,7 @@
     const btnAddCp = $('btnAddCp');
     const btnSubCp = $('btnSubCp');
     const btnAddVp = $('btnAddVp');
+    const btnResetVp = $('btnResetVp');
     const chkDoubleCp = $('chkDoubleCp');
     const btnResetCp = $('btnResetCp');
     const container = $('stratagemsContainer');
@@ -312,6 +313,12 @@
         vp += 1;
         updateVpDisplay();
         showToast(t('toastVpPlus'), 'success');
+    }
+
+    function resetVp() {
+        vp = 0;
+        updateVpDisplay();
+        showToast(t('toastVpReset'), 'info');
     }
 
     function resetCp() {
@@ -815,6 +822,7 @@
         btnAddCp.addEventListener('click', addCp);
         btnSubCp.addEventListener('click', subCp);
         btnAddVp.addEventListener('click', addVp);
+        btnResetVp.addEventListener('click', resetVp);
         btnResetCp.addEventListener('click', resetCp);
 
         langSwitch.querySelectorAll('.lang-btn').forEach(btn => {
