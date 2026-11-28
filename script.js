@@ -19,18 +19,28 @@
     const DATA_CACHE_BUST = String(Date.now());
     const fetchData = path => fetch(`${path}?v=${DATA_CACHE_BUST}`, { cache: 'no-store' });
 
+    const STORAGE_KEYS = {
+        lang: 'warstrat_lang',
+        cp: 'warstrat_cp',
+        vp: 'warstrat_vp',
+        faction: 'warstrat_faction',
+        detachment: 'warstrat_detachment'
+    };
+
     // state
     let cp = 0,
+        vp = 0,
         doubleTap = false,
         isLoading = true,
+        dataReady = false,
         selectedFactionId = null,
+        selectedDetachmentId = null,
         stratagems = [],
         coreStratagems = [],
         selectedDetachments = [],
         detachmentsData = [],
         factionsData = [],
         lastLoadedIds = [],
-        ruData = null,
         glossary = [],
         glossaryMatcherCache = {},
         glossaryOpen = false,
@@ -41,7 +51,10 @@
     // DOM refs
     const $ = id => document.getElementById(id);
     const cpValueEl = $('cpValue');
+    const vpValueEl = $('vpValue');
     const btnAddCp = $('btnAddCp');
+    const btnSubCp = $('btnSubCp');
+    const btnAddVp = $('btnAddVp');
     const chkDoubleCp = $('chkDoubleCp');
     const btnResetCp = $('btnResetCp');
     const container = $('stratagemsContainer');
@@ -52,6 +65,9 @@
     const detachmentNameEl = $('detachmentName');
     const detachmentDescEl = $('detachmentDesc');
     const detachmentInfoEl = $('detachmentInfo');
+    const factionAbilityEl = $('factionAbility');
+    const abilityNameEl = $('abilityName');
+    const abilityDescEl = $('abilityDesc');
     const langSwitch = $('langSwitch');
     const glossaryToggle = $('glossaryToggle');
     const glossaryPanel = $('glossaryPanel');
@@ -70,6 +86,43 @@
     const escapeRegExp = value => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const WORD_CHAR = /[\p{L}\p{N}]/u;
     const isWordChar = ch => !!ch && WORD_CHAR.test(ch);
+
+    function readStorage(key, fallback) {
+        try {
+            const value = localStorage.getItem(key);
+            return value == null ? fallback : value;
+        } catch (e) {
+            return fallback;
+        }
+    }
+
+    function writeStorage(key, value) {
+        try {
+            if (value == null || value === '') localStorage.removeItem(key);
+            else localStorage.setItem(key, String(value));
+        } catch (e) { /* ignore */ }
+    }
+
+    function readStoredInt(key) {
+        const value = parseInt(readStorage(key, '0'), 10);
+        return isNaN(value) || value < 0 ? 0 : value;
+    }
+
+    function langSuffix() {
+        return currentLang === 'ru' ? '_ru' : '';
+    }
+
+    function corePath(file) {
+        return `core${langSuffix()}/${file}`;
+    }
+
+    function factionsPath(factionId) {
+        return `factions${langSuffix()}/${factionId}.json`;
+    }
+
+    function assetsPath(detachmentId) {
+        return `assets${langSuffix()}/${detachmentId}.json`;
+    }
 
     function t(key, vars) {
         const dict = UI[currentLang] || UI.en || {};
@@ -115,29 +168,20 @@
     }
 
     function localizedFactionName(item) {
-        if (currentLang === 'ru' && ruData && ruData.factions && ruData.factions[item.id]) {
-            return ruData.factions[item.id];
-        }
         return item.name;
     }
 
     function localizedDetachment(detachment) {
-        const tr = currentLang === 'ru' && ruData && ruData.detachments
-            ? ruData.detachments[detachment.id]
-            : null;
         return {
-            name: (tr && tr.name) || detachment.name,
-            description: (tr && tr.description) || detachment.description
+            name: detachment.name,
+            description: detachment.description
         };
     }
 
     function localizedStratagem(stratagem) {
-        const tr = currentLang === 'ru' && ruData && ruData.stratagems && ruData.stratagems[stratagem._sourceId]
-            ? ruData.stratagems[stratagem._sourceId][stratagem.name]
-            : null;
         return {
-            name: (tr && tr.name) || stratagem.name,
-            description: (tr && tr.description) || stratagem.description
+            name: stratagem.name,
+            description: stratagem.description
         };
     }
 
@@ -174,13 +218,18 @@
 
     function setLanguage(lang, persist) {
         if (lang !== 'en' && lang !== 'ru') return;
+        const changed = lang !== currentLang;
         currentLang = lang;
-        if (persist) {
-            try { localStorage.setItem('warstrat_lang', lang); } catch (e) { /* ignore */ }
-        }
+        if (persist) writeStorage(STORAGE_KEYS.lang, lang);
         document.documentElement.lang = lang;
         applyUiText();
         updateLangButtons();
+
+        if (changed && dataReady) {
+            reloadAllData();
+            return;
+        }
+
         renderFactionOptions();
         if (isDetachmentsLoading) {
             setDetachmentMessage(t('loading'));
@@ -190,6 +239,7 @@
             setDetachmentMessage(selectedFactionId ? t('noDetachments') : t('selectFactionFirst'));
         }
         updateDetachmentInfo();
+        updateFactionAbility();
         render();
         if (glossaryOpen) {
             if (activeGlossaryId && !glossaryDetail.hidden) showGlossaryTerm(activeGlossaryId);
@@ -199,10 +249,30 @@
 
     function updateCpDisplay() {
         cpValueEl.textContent = cp;
+        writeStorage(STORAGE_KEYS.cp, cp);
         document.querySelectorAll('.btn-use').forEach(btn => {
             const cost = parseInt(btn.dataset.cost, 10);
             if (!isNaN(cost)) btn.disabled = (cp < cost);
         });
+    }
+
+    function updateVpDisplay() {
+        vpValueEl.textContent = vp;
+        writeStorage(STORAGE_KEYS.vp, vp);
+    }
+
+    function updateFactionAbility() {
+        const faction = factionsData.find(item => item.id === selectedFactionId);
+        const ability = faction && faction.ability;
+        if (!ability || !ability.name) {
+            factionAbilityEl.hidden = true;
+            abilityNameEl.textContent = '';
+            abilityDescEl.innerHTML = '';
+            return;
+        }
+        factionAbilityEl.hidden = false;
+        abilityNameEl.textContent = ability.name;
+        abilityDescEl.innerHTML = linkGlossaryTerms(ability.description || '', currentLang);
     }
 
     function updateDetachmentInfo() {
@@ -223,11 +293,25 @@
         detachmentInfoEl.classList.remove('empty');
     }
 
-    function addCp() {
-        const amount = doubleTap ? 2 : 1;
-        cp += amount;
+    function changeCp(amount) {
+        cp = Math.max(0, cp + amount);
         updateCpDisplay();
-        showToast('+' + amount + ' CP', 'success');
+        if (amount < 0) showToast(t('toastCpMinus', { amount: Math.abs(amount) }), 'info');
+        else showToast('+' + amount + ' CP', 'success');
+    }
+
+    function addCp() {
+        changeCp(doubleTap ? 2 : 1);
+    }
+
+    function subCp() {
+        changeCp(-1);
+    }
+
+    function addVp() {
+        vp += 1;
+        updateVpDisplay();
+        showToast(t('toastVpPlus'), 'success');
     }
 
     function resetCp() {
@@ -351,9 +435,9 @@
         updateCpDisplay();
     }
 
-    function reloadStratagems() {
+    function reloadStratagems(force) {
         const ids = selectedDetachments.map(d => d.id);
-        if (JSON.stringify(ids) === JSON.stringify(lastLoadedIds)) return;
+        if (!force && JSON.stringify(ids) === JSON.stringify(lastLoadedIds)) return;
         lastLoadedIds = ids;
 
         if (!ids.length) {
@@ -368,7 +452,7 @@
         render();
 
         Promise.all(ids.map(id =>
-            fetchData(`assets/${id}.json`)
+            fetchData(assetsPath(id))
                 .then(res => {
                     if (!res.ok) throw new Error(`HTTP ${res.status} for ${id}`);
                     return res.json();
@@ -422,6 +506,27 @@
         });
     }
 
+    function selectDetachmentById(detachmentId) {
+        if (!detachmentId) return;
+        const target = Array.from(detachmentList.querySelectorAll('.detachment-item'))
+            .find(el => el.dataset.id === detachmentId);
+        if (!target) {
+            selectedDetachmentId = null;
+            selectedDetachments = [];
+            writeStorage(STORAGE_KEYS.detachment, null);
+            updateDetachmentInfo();
+            reloadStratagems();
+            return;
+        }
+        detachmentList.querySelectorAll('.detachment-item.selected').forEach(el => el.classList.remove('selected'));
+        target.classList.add('selected');
+        selectedDetachmentId = detachmentId;
+        selectedDetachments = detachmentsData.filter(d => d.id === detachmentId);
+        writeStorage(STORAGE_KEYS.detachment, detachmentId);
+        updateDetachmentInfo();
+        reloadStratagems(true);
+    }
+
     function loadDetachments(factionId) {
         isDetachmentsLoading = true;
         setDetachmentMessage(t('loading'));
@@ -432,6 +537,7 @@
         detachmentNameEl.textContent = '—';
         detachmentDescEl.innerHTML = '';
         detachmentInfoEl.classList.add('empty');
+        updateFactionAbility();
         render();
 
         if (!factionId) {
@@ -440,7 +546,7 @@
             return Promise.resolve();
         }
 
-        return fetchData(`factions/${factionId}.json`)
+        return fetchData(factionsPath(factionId))
             .then(res => {
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 return res.json();
@@ -449,6 +555,14 @@
                 if (Array.isArray(data) && data.length) {
                     detachmentsData = data;
                     renderDetachmentList(data);
+                    if (selectedDetachmentId) {
+                        if (data.some(d => d.id === selectedDetachmentId)) {
+                            selectDetachmentById(selectedDetachmentId);
+                        } else {
+                            selectedDetachmentId = null;
+                            writeStorage(STORAGE_KEYS.detachment, null);
+                        }
+                    }
                 } else {
                     throw new Error('Invalid detachments data');
                 }
@@ -482,7 +596,7 @@
     }
 
     function loadFactions() {
-        return fetchData('core/list.json')
+        return fetchData(corePath('list.json'))
             .then(res => {
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 return res.json();
@@ -502,7 +616,7 @@
     }
 
     function loadCoreData() {
-        return fetchData('core/core.json')
+        return fetchData(corePath('core.json'))
             .then(res => {
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 return res.json();
@@ -531,17 +645,23 @@
     function updateSelectedDetachments() {
         const selectedEl = detachmentList.querySelector('.detachment-item.selected');
         const selectedId = selectedEl ? selectedEl.dataset.id : null;
+        selectedDetachmentId = selectedId;
         selectedDetachments = selectedId ? detachmentsData.filter(d => d.id === selectedId) : [];
+        writeStorage(STORAGE_KEYS.detachment, selectedId);
         updateDetachmentInfo();
         reloadStratagems();
     }
 
     function onFactionChange() {
-        selectedFactionId = factionSelect.value;
+        selectedFactionId = factionSelect.value || null;
+        selectedDetachmentId = null;
+        writeStorage(STORAGE_KEYS.faction, selectedFactionId);
+        writeStorage(STORAGE_KEYS.detachment, null);
         selectedDetachments = [];
         detachmentsData = [];
         lastLoadedIds = [];
         stratagems = [...coreStratagems];
+        updateFactionAbility();
         render();
         loadDetachments(selectedFactionId).catch(err => console.error(err));
     }
@@ -551,9 +671,7 @@
         const matchers = [];
         glossary.forEach(entry => {
             if (!entry.autoLink) return;
-            const base = lang === 'ru'
-                ? [entry.term_ru].concat(entry.aliases_ru || [])
-                : [entry.term].concat(entry.aliases || []);
+            const base = [entry.term].concat(entry.aliases || []);
             const seen = new Set();
             base.forEach(form => {
                 if (!form || form.length < 2 || seen.has(form)) return;
@@ -602,11 +720,11 @@
     }
 
     function glossaryDisplayTerm(entry) {
-        return currentLang === 'ru' ? entry.term_ru : entry.term;
+        return entry.term;
     }
 
     function glossaryDisplayDefinition(entry) {
-        return currentLang === 'ru' ? entry.definition_ru : entry.definition;
+        return entry.definition;
     }
 
     function renderGlossaryList() {
@@ -617,8 +735,8 @@
         const query = glossarySearch.value.trim().toLocaleLowerCase(currentLang);
         const items = glossary.filter(entry => {
             if (!query) return true;
-            const haystack = [entry.term, entry.term_ru, entry.definition, entry.definition_ru]
-                .concat(entry.aliases || [], entry.aliases_ru || [])
+            const haystack = [entry.term, entry.definition]
+                .concat(entry.aliases || [])
                 .join(' ')
                 .toLocaleLowerCase(currentLang);
             return haystack.indexOf(query) !== -1;
@@ -672,23 +790,8 @@
         if (returnFocus) glossaryToggle.focus();
     }
 
-    function loadRuData() {
-        return fetchData('lang/ru.json')
-            .then(res => {
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                return res.json();
-            })
-            .then(data => {
-                ruData = data;
-            })
-            .catch(err => {
-                console.warn('Failed to load Russian translations:', err.message);
-                if (currentLang === 'ru') showToast(t('toastTranslationsFailed'), 'error');
-            });
-    }
-
     function loadGlossary() {
-        return fetchData('core/glossary.json')
+        return fetchData(corePath('glossary.json'))
             .then(res => {
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 return res.json();
@@ -710,6 +813,8 @@
 
         chkDoubleCp.addEventListener('change', function() { doubleTap = this.checked; });
         btnAddCp.addEventListener('click', addCp);
+        btnSubCp.addEventListener('click', subCp);
+        btnAddVp.addEventListener('click', addVp);
         btnResetCp.addEventListener('click', resetCp);
 
         langSwitch.querySelectorAll('.lang-btn').forEach(btn => {
@@ -752,17 +857,58 @@
         });
     }
 
+    function reloadAllData() {
+        const factionId = selectedFactionId;
+        const detachmentId = selectedDetachmentId;
+        lastLoadedIds = [];
+        isLoading = true;
+        render();
+
+        return Promise.all([loadGlossary(), loadFactions(), loadCoreData()])
+            .then(() => {
+                if (factionId && factionsData.some(f => f.id === factionId)) {
+                    selectedFactionId = factionId;
+                    factionSelect.value = factionId;
+                    selectedDetachmentId = detachmentId;
+                    writeStorage(STORAGE_KEYS.faction, factionId);
+                    return loadDetachments(factionId);
+                }
+                selectedFactionId = null;
+                selectedDetachmentId = null;
+                factionSelect.value = '';
+                writeStorage(STORAGE_KEYS.faction, null);
+                writeStorage(STORAGE_KEYS.detachment, null);
+                stratagems = [...coreStratagems];
+                setDetachmentMessage(t('selectFactionFirst'));
+                updateFactionAbility();
+                updateDetachmentInfo();
+                render();
+            })
+            .then(() => {
+                dataReady = true;
+                if (glossaryOpen) {
+                    if (activeGlossaryId && !glossaryDetail.hidden) showGlossaryTerm(activeGlossaryId);
+                    else renderGlossaryList();
+                }
+            })
+            .catch(err => {
+                dataReady = true;
+                console.error(err);
+            });
+    }
+
     function init() {
-        setLanguage(getInitialLang(), false);
+        cp = readStoredInt(STORAGE_KEYS.cp);
+        vp = readStoredInt(STORAGE_KEYS.vp);
+        selectedFactionId = readStorage(STORAGE_KEYS.faction, '') || null;
+        selectedDetachmentId = readStorage(STORAGE_KEYS.detachment, '') || null;
+
+        setLanguage(currentLang, false);
         bindUi();
         updateCpDisplay();
+        updateVpDisplay();
 
-        Promise.all([loadRuData(), loadGlossary()])
-            .then(() => {
-                setLanguage(currentLang, false);
-                return Promise.all([loadFactions(), loadCoreData()]);
-            })
-            .catch(err => console.error(err));
+        reloadAllData();
     }
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

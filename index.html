@@ -59,6 +59,12 @@
             <div class="detachment-desc" id="detachmentDesc"></div>
         </section>
 
+        <!-- Faction Ability -->
+        <section class="panel faction-ability" id="factionAbility" hidden>
+            <div class="ability-name" id="abilityName"></div>
+            <div class="ability-desc" id="abilityDesc"></div>
+        </section>
+
         <!-- CP Counter -->
         <section class="cp-panel">
             <div class="cp-display">
@@ -67,11 +73,23 @@
             </div>
             <div class="cp-actions">
                 <button class="btn primary" id="btnAddCp" type="button"><span data-ui="addCp">+ CP</span></button>
+                <button class="btn" id="btnSubCp" type="button"><span data-ui="subCp">−1 CP</span></button>
                 <label class="checkbox-label">
                     <input type="checkbox" id="chkDoubleCp" />
                     <span data-ui="doubleCp">+2 CP per tap</span>
                 </label>
                 <button class="btn danger" id="btnResetCp" type="button"><span data-ui="reset">✕ Reset</span></button>
+            </div>
+        </section>
+
+        <!-- VP Counter -->
+        <section class="cp-panel vp-panel">
+            <div class="cp-display">
+                <span class="cp-label" data-ui="vp">VP</span>
+                <span class="cp-value" id="vpValue">0</span>
+            </div>
+            <div class="cp-actions">
+                <button class="btn primary" id="btnAddVp" type="button"><span data-ui="addVp">+1 VP</span></button>
             </div>
         </section>
 

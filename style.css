@@ -703,3 +703,31 @@ footer code {
         width: auto;
     }
 }
+.vp-panel .cp-value {
+    color: #8fd0ff;
+}
+.faction-ability {
+    background: #1a1614;
+    border: 1px solid #3a322a;
+    border-left: 3px solid #e8d070;
+    border-radius: 10px;
+    padding: .7rem 1.2rem;
+    margin-bottom: 1rem;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: .25rem;
+}
+.faction-ability[hidden] {
+    display: none;
+}
+.ability-name {
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: #e8d070;
+}
+.ability-desc {
+    font-size: .9rem;
+    color: #b0a08a;
+    line-height: 1.5;
+}

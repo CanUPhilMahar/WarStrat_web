@@ -1,10 +1,18 @@
 [
   {
     "id": "blood_angels",
-    "name": "Blood Angels"
+    "name": "Blood Angels",
+    "ability": {
+      "name": "Oath of Moment",
+      "description": "At the start of your Command phase, if you have not selected an Oath of Moment target, select one enemy unit. Until the start of your next Command phase, each time an Adeptus Astartes model from your army makes an attack that targets that enemy unit, you can re-roll the Hit roll."
+    }
   },
   {
     "id": "orks",
-    "name": "Orks"
+    "name": "Orks",
+    "ability": {
+      "name": "Waaagh!",
+      "description": "Once per battle, at the start of your Command phase, you can call a Waaagh!. If you do, until the start of your next Command phase: units from your army with this ability are eligible to declare a charge in a turn in which they Advanced; add 1 to the Strength and Attacks characteristics of melee weapons equipped by models from your army with this ability; models from your army with this ability have a 5+ invulnerable save."
+    }
   }
 ]
